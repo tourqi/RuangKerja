@@ -12,7 +12,14 @@ import { getProjectValue as computeProjectValue } from "@/utils/projectValue";
 import { useToast } from "@/components/Toast";
 import type { InvoiceStatus, PaymentMethod } from "@/types/db";
 import ActivityTimeline from "@/components/ActivityTimeline";
-import { addPayment, deletePayment, updateInvoice } from "@/services/invoices";
+import { addPayment, deleteInvoice, deletePayment, updateInvoice } from "@/services/invoices";
+import { isManualInvoiceStatus, validatePaymentAmount, canCancelInvoice, canDeleteInvoice } from "@/utils/invoiceCalculations";
+import { useRouter } from "next/navigation";
+import { CancelInvoiceModal } from "./CancelInvoiceModal";
+import { useCashAccounts } from "@/hooks/useCashAccounts";
+import { AccountSelect } from "@/features/keuangan/AccountSelect";
+import { toLocalDateKey } from "@/utils/reportCalculations";
+import { INVOICE_STATUS_COLORS, INVOICE_STATUS_LABELS } from "@/constants/options";
 import { getRabByLead, getRabWithGroups } from "@/services/rab";
 import type { Rab } from "@/types/db";
 import { NumberInput } from "@/components/NumberInput";
@@ -24,21 +31,8 @@ const formatCurrency = (v?: number) =>
     ? "—"
     : formatIDR(v);
 
-const STATUS_COLORS: Record<InvoiceStatus, string> = {
-  draft: "tone-neutral",
-  sent: "tone-active",
-  partial: "tone-warning",
-  paid: "tone-success",
-  overdue: "tone-danger",
-};
-
-const STATUS_LABELS: Record<InvoiceStatus, string> = {
-  draft: "Draft",
-  sent: "Terkirim",
-  partial: "Sebagian",
-  paid: "Lunas",
-  overdue: "Jatuh Tempo",
-};
+const STATUS_COLORS = INVOICE_STATUS_COLORS as Record<InvoiceStatus, string>;
+const STATUS_LABELS = INVOICE_STATUS_LABELS as Record<InvoiceStatus, string>;
 
 const METHOD_LABELS: Record<PaymentMethod, string> = {
   transfer: "Transfer Bank",
@@ -47,7 +41,9 @@ const METHOD_LABELS: Record<PaymentMethod, string> = {
 };
 
 export default function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
-  const { invoices, loading: loadingInvoices, error: invoicesError, refetch: refetchInvoices } = useInvoices();
+  const { invoices, allInvoices, loading: loadingInvoices, error: invoicesError, refetch: refetchInvoices } = useInvoices();
+  const router = useRouter();
+  const [showCancel, setShowCancel] = useState(false);
   const { payments, loading: loadingPayments, refetch: refetchPayments } = usePayments(invoiceId);
   const { clients } = useClients();
   const { projects } = useProjects();
@@ -62,14 +58,21 @@ export default function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
   const [showAddPayment, setShowAddPayment] = useState(false);
   const [showEdit, setShowEdit] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [paymentForm, setPaymentForm] = useState({
+  const { accounts, defaultId: defaultAccountId } = useCashAccounts();
+  const emptyPaymentForm = () => ({
     amount: "",
-    payment_date: new Date().toISOString().slice(0, 10),
+    payment_date: toLocalDateKey(new Date()),
     payment_method: "transfer" as PaymentMethod,
     notes: "",
+    account_id: defaultAccountId ?? "",
   });
+  const [paymentForm, setPaymentForm] = useState(emptyPaymentForm);
+  function openAddPayment() {
+    setPaymentForm(emptyPaymentForm());
+    setShowAddPayment(true);
+  }
 
-  const invoice = invoices.find((i) => i.id === invoiceId);
+  const invoice = allInvoices.find((i) => i.id === invoiceId);
   const client = clients.find((c) => c.id === invoice?.client_id);
   const project = projects.find((p) => p.id === invoice?.project_id);
 
@@ -234,6 +237,12 @@ export default function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
   async function handleAddPayment(e: React.FormEvent) {
     e.preventDefault();
     if (!invoice || !paymentForm.amount) return;
+    const amountError = validatePaymentAmount({
+      amount: parseFloat(paymentForm.amount),
+      totalAmount: invoice.total_amount,
+      totalPaid: invoice.paid_amount,
+    });
+    if (amountError) { toast(amountError, "warning"); return; }
     setSaving(true);
     try {
       await addPayment({
@@ -242,10 +251,11 @@ export default function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
         payment_date: paymentForm.payment_date,
         payment_method: paymentForm.payment_method,
         notes: paymentForm.notes || undefined,
+        account_id: paymentForm.account_id || null,
       });
       await Promise.all([refetchInvoices(), refetchPayments()]);
       setShowAddPayment(false);
-      setPaymentForm({ amount: "", payment_date: new Date().toISOString().slice(0, 10), payment_method: "transfer", notes: "" });
+      setPaymentForm(emptyPaymentForm());
       toast("Pembayaran berhasil dicatat", "success");
     } catch (err: unknown) {
       toast(`Gagal: ${(err as Error).message}`, "error");
@@ -265,14 +275,30 @@ export default function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
     }
   }
 
+  async function handleDeleteDraft() {
+    if (!invoice) return;
+    if (!(await confirm({
+      title: "Hapus invoice draft?",
+      description: `${invoice.invoice_number} belum pernah dibayar dan akan dihapus permanen. Invoice yang sudah terkirim tidak bisa dihapus, hanya dibatalkan.`,
+    }))) return;
+    try {
+      await deleteInvoice(invoiceId);
+      await refetchInvoices();
+      toast("Invoice draft dihapus", "success");
+      router.push("/invoices");
+    } catch (err: unknown) {
+      toast(`Gagal menghapus: ${(err as Error).message}`, "error");
+    }
+  }
+
   async function handleStatusChange(status: InvoiceStatus) {
     if (!invoice) return;
     try {
       await updateInvoice(invoiceId, { status });
       await refetchInvoices();
       toast("Status diperbarui", "success");
-    } catch {
-      toast("Gagal memperbarui status", "error");
+    } catch (err: unknown) {
+      toast(`Gagal memperbarui status: ${(err as Error).message}`, "error");
     }
   }
 
@@ -295,6 +321,7 @@ export default function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
     );
   }
 
+  const isCancelled = invoice.status === "cancelled";
   const outstanding = invoice.total_amount - invoice.paid_amount;
   const progressPct = invoice.total_amount > 0
     ? Math.min(100, (invoice.paid_amount / invoice.total_amount) * 100)
@@ -315,7 +342,28 @@ export default function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
             {project ? <><span className="font-medium text-ink">{project.name}</span>{client && <span className="text-faint"> · {client.name}</span>}</> : (client?.name ?? "—")}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        {isCancelled ? (
+          <span className={`text-xs font-medium px-3 py-1.5 rounded-full ${STATUS_COLORS[invoice.status]}`}>
+            {STATUS_LABELS[invoice.status]}
+          </span>
+        ) : (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {canDeleteInvoice(invoice) && (
+            <button
+              onClick={handleDeleteDraft}
+              className="px-3 py-1.5 text-xs font-medium text-danger bg-white border border-line rounded-md hover:bg-danger-soft transition-colors"
+            >
+              Hapus draft
+            </button>
+          )}
+          {canCancelInvoice(invoice) && (
+            <button
+              onClick={() => setShowCancel(true)}
+              className="px-3 py-1.5 text-xs font-medium text-danger bg-white border border-line rounded-md hover:bg-danger-soft transition-colors"
+            >
+              Batalkan
+            </button>
+          )}
           <button
             onClick={openEdit}
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-muted bg-white border border-line rounded-md hover:bg-hover transition-colors"
@@ -339,12 +387,25 @@ export default function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
             onChange={(e) => handleStatusChange(e.target.value as InvoiceStatus)}
             className={`text-xs font-medium px-3 py-1.5 rounded-full border-0 outline-none cursor-pointer ${STATUS_COLORS[invoice.status]}`}
           >
-          {(Object.keys(STATUS_LABELS) as InvoiceStatus[]).map((s) => (
-            <option key={s} value={s}>{STATUS_LABELS[s]}</option>
+          {(Object.keys(STATUS_LABELS) as InvoiceStatus[]).filter((s) => s !== "cancelled").map((s) => (
+            <option key={s} value={s} disabled={!isManualInvoiceStatus(s) && s !== invoice.status}>{STATUS_LABELS[s]}</option>
           ))}
           </select>
         </div>
+        )}
       </div>
+
+      {isCancelled && (
+        <div className="mb-6 rounded-md border border-line bg-surface px-4 py-3 text-[13px] text-muted">
+          <p className="font-medium text-ink">
+            Invoice ini dibatalkan{invoice.cancelled_at ? ` pada ${formatDate(invoice.cancelled_at)}` : ""}.
+          </p>
+          {invoice.cancel_reason && <p className="mt-0.5">Alasan: {invoice.cancel_reason}</p>}
+          <p className="mt-0.5 text-xs text-faint">
+            Tidak dihitung di tagihan, piutang, dan laporan. Tidak bisa diubah, dicetak, atau dibayar.
+          </p>
+        </div>
+      )}
 
       {/* Info card */}
       <div className="bg-white rounded-md border border-line p-5 mb-6">
@@ -451,8 +512,8 @@ export default function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
         <div className="flex items-center justify-between px-4 py-3 border-b border-line">
           <h2 className="text-sm font-semibold text-ink">Riwayat Pembayaran</h2>
           <button
-            onClick={() => setShowAddPayment(true)}
-            disabled={invoice.status === "paid"}
+            onClick={openAddPayment}
+            disabled={invoice.status === "paid" || isCancelled}
             className="flex items-center gap-1.5 px-3 py-1.5 bg-accent text-white text-xs font-medium rounded-md hover:bg-accent-hover disabled:opacity-40 transition-colors"
           >
             <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -561,6 +622,13 @@ export default function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
                   ))}
                 </select>
               </div>
+              <AccountSelect
+                id="invoice-detail-akun-penerima"
+                label="Masuk ke akun"
+                value={paymentForm.account_id}
+                onChange={(v) => setPaymentForm((f) => ({ ...f, account_id: v }))}
+                accounts={accounts}
+              />
               <div>
                 <label htmlFor="invoice-detail-catatan" className="block text-xs font-medium text-ink mb-1.5">Catatan</label>
                 <input id="invoice-detail-catatan"
@@ -590,6 +658,15 @@ export default function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
             </form>
           </div>
         </div>
+      )}
+
+      {showCancel && (
+        <CancelInvoiceModal
+          invoiceId={invoiceId}
+          invoiceNumber={invoice.invoice_number}
+          onCancelled={async () => { await refetchInvoices(); setShowCancel(false); }}
+          onClose={() => setShowCancel(false)}
+        />
       )}
 
       {/* Edit invoice modal */}
@@ -747,9 +824,10 @@ export default function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
                   className="w-full px-3 py-2 border border-line-strong rounded-md text-sm text-ink outline-none focus:ring-2 focus:ring-accent/25"
                 >
                   {(Object.keys(STATUS_LABELS) as InvoiceStatus[]).map((s) => (
-                    <option key={s} value={s}>{STATUS_LABELS[s]}</option>
+                    <option key={s} value={s} disabled={!isManualInvoiceStatus(s) && s !== invoice.status}>{STATUS_LABELS[s]}</option>
                   ))}
                 </select>
+                <p className="text-[11.5px] text-faint mt-1">Sebagian, Lunas, dan Jatuh Tempo dihitung otomatis dari pembayaran dan tanggal jatuh tempo.</p>
               </div>
 
               {/* Catatan */}

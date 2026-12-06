@@ -6,7 +6,7 @@ import { useAuth } from "@/context/AuthContext";
 import { Logo } from "@/components/Logo";
 import {
   GridIcon, UsersIcon, FunnelIcon, BuildingIcon, DocumentIcon, ChartBarIcon, BanknotesIcon,
-  ReceiptIcon, LockIcon, ShoppingBagIcon, CheckCircleIcon, MegaphoneIcon,
+  ReceiptIcon, LockIcon, ShoppingBagIcon, CheckCircleIcon, MegaphoneIcon, InboxDownIcon, WalletIcon, ClockIcon,
 } from "@/components/icons/AppIcons";
 
 type IconComponent = ComponentType<SVGProps<SVGSVGElement>>;
@@ -15,6 +15,8 @@ interface NavItem {
   href: string;
   label: string;
   icon: IconComponent;
+  /** Hanya aktif kalau path sama persis (untuk halaman induk seperti /keuangan). */
+  exact?: boolean;
 }
 
 interface NavGroup {
@@ -44,8 +46,12 @@ const navGroups: NavGroup[] = [
   {
     label: "Keuangan",
     items: [
+      { href: "/keuangan", label: "Ringkasan", icon: GridIcon, exact: true },
       { href: "/invoices", label: "Invoice", icon: DocumentIcon },
-      { href: "/keuangan/pengeluaran", label: "Pengeluaran Umum", icon: ReceiptIcon },
+      { href: "/keuangan/piutang", label: "Piutang", icon: ClockIcon },
+      { href: "/keuangan/pembayaran", label: "Pembayaran Masuk", icon: InboxDownIcon },
+      { href: "/keuangan/pengeluaran", label: "Pengeluaran", icon: ReceiptIcon },
+      { href: "/keuangan/kas", label: "Kas & Bank", icon: WalletIcon },
       { href: "/keuangan/laporan", label: "Laporan Keuangan", icon: BanknotesIcon },
     ],
   },
@@ -64,7 +70,7 @@ const navGroups: NavGroup[] = [
 ];
 
 function isItemActive(item: NavItem, pathname: string) {
-  return pathname === item.href || pathname.startsWith(item.href + "/");
+  return pathname === item.href || (!item.exact && pathname.startsWith(item.href + "/"));
 }
 
 function NavLink({ item, pathname, onNav }: { item: NavItem; pathname: string; onNav?: () => void }) {

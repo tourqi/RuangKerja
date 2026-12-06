@@ -5,6 +5,9 @@ import {
   groupSumByKey,
   sortCashFlowEntries,
   withRunningBalance,
+  currentMonthRange,
+  buildCashFlowRows,
+  summarizeCashFlow,
 } from './reportCalculations';
 
 describe('isDateInRange', () => {
@@ -99,5 +102,68 @@ describe('withRunningBalance', () => {
 
   it('returns an empty array for empty input', () => {
     expect(withRunningBalance([])).toEqual([]);
+  });
+});
+
+describe('currentMonthRange', () => {
+  it('uses local calendar dates (no UTC shift to the previous day)', () => {
+    expect(currentMonthRange(new Date(2026, 11, 5, 7, 0, 0))).toEqual({ from: '2026-12-01', to: '2026-12-31' });
+    expect(currentMonthRange(new Date(2026, 1, 1, 0, 30, 0))).toEqual({ from: '2026-02-01', to: '2026-02-28' });
+  });
+});
+
+describe('buildCashFlowRows & summarizeCashFlow', () => {
+  const src = {
+    payments: [
+      { id: 'p1', invoice_id: 'i1', amount: 5_000_000, payment_date: '2026-12-03', payment_method: 'transfer' },
+      { id: 'p2', invoice_id: 'i2', amount: 1_000_000, payment_date: '2026-12-10', payment_method: 'cash' },
+      { id: 'p-out', invoice_id: 'i1', amount: 9_999_999, payment_date: '2026-11-30', payment_method: 'transfer' },
+    ],
+    projectExpenses: [
+      { id: 'e1', project_id: 'pr1', tanggal: '2026-12-03', deskripsi: 'Multiplek', kategori: 'material', jumlah: 2_000_000 },
+    ],
+    generalExpenses: [
+      { id: 'g1', tanggal: '2026-12-05', deskripsi: 'Gaji', kategori: 'gaji', jumlah: 3_500_000, vendor: null },
+      { id: 'g2', tanggal: '2026-12-31', deskripsi: 'Iklan', kategori: 'marketing', jumlah: 500_000, vendor: 'Meta' },
+    ],
+    invoices: [
+      { id: 'i1', invoice_number: 'INV-202612-001', project_id: 'pr1' },
+      { id: 'i2', invoice_number: 'INV-202612-002', client_id: 'c2' },
+    ],
+    projects: [{ id: 'pr1', name: 'Kitchen Set Cibinong', client_id: 'c1' }],
+    clients: [{ id: 'c1', name: 'Ibu Sari' }, { id: 'c2', name: 'Pak Budi' }],
+  };
+  const rows = buildCashFlowRows(src, '2026-12-01', '2026-12-31');
+
+  it('includes payments, project expenses AND general expenses within the period only', () => {
+    expect(rows.map((r) => r.id)).toEqual(['p1', 'e1', 'g1', 'p2', 'g2']);
+  });
+
+  it('resolves the client through the project when the invoice has no client', () => {
+    expect(rows.find((r) => r.id === 'p1')).toMatchObject({ desc: 'Ibu Sari', ref: 'INV-202612-001', kategori: 'transfer' });
+    expect(rows.find((r) => r.id === 'p2')).toMatchObject({ desc: 'Pak Budi' });
+  });
+
+  it('labels expense refs with project name or vendor', () => {
+    expect(rows.find((r) => r.id === 'e1')?.ref).toBe('Kitchen Set Cibinong');
+    expect(rows.find((r) => r.id === 'g1')?.ref).toBe('—');
+    expect(rows.find((r) => r.id === 'g2')?.ref).toBe('Meta');
+  });
+
+  it('summarizes totals and per-category breakdowns', () => {
+    const s = summarizeCashFlow(rows);
+    expect(s.totalMasuk).toBe(6_000_000);
+    expect(s.totalKeluarProject).toBe(2_000_000);
+    expect(s.totalKeluarUmum).toBe(4_000_000);
+    expect(s.totalKeluar).toBe(6_000_000);
+    expect(s.arusBersih).toBe(0);
+    expect(s.count).toEqual({ masuk: 2, 'keluar-project': 1, 'keluar-umum': 2 });
+    expect(s.byKategori.masuk).toEqual({ transfer: 5_000_000, cash: 1_000_000 });
+    expect(s.byKategori['keluar-umum']).toEqual({ gaji: 3_500_000, marketing: 500_000 });
+  });
+
+  it('ends the running balance at the net cash flow', () => {
+    const withBalance = withRunningBalance(rows);
+    expect(withBalance.at(-1)?.balance).toBe(summarizeCashFlow(rows).arusBersih);
   });
 });

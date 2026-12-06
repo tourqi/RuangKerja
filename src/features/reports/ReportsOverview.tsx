@@ -4,16 +4,10 @@ import { useLeads } from "@/hooks/useLeads";
 import { useProjects } from "@/hooks/useProjects";
 import { useInvoices } from "@/hooks/useInvoices";
 import { useAllPayments } from "@/hooks/usePayments";
-import { useAllExpenses } from "@/hooks/useExpenses";
 import { useApprovedRabTotals } from "@/hooks/useRab";
 import { useState } from "react";
 import { DetailTabs } from "@/components/DetailTabs";
 import Link from "next/link";
-import { LaporanPendapatan } from "./LaporanPendapatan";
-import { LaporanPengeluaran } from "./LaporanPengeluaran";
-import { LaporanArusKas } from "./LaporanArusKas";
-import { computeProjectProfitLoss } from "@/utils/profitLossCalculations";
-import { groupSumByKey } from "@/utils/reportCalculations";
 import { getProjectValue as computeProjectValue } from "@/utils/projectValue";
 import { formatIDR, formatDate } from "@/utils/format";
 
@@ -71,10 +65,6 @@ const TABS = [
   { key: "proyek", label: "Proyek" },
   { key: "klien", label: "Klien" },
   { key: "finansial", label: "Finansial" },
-  { key: "labarugi", label: "Laba Rugi" },
-  { key: "pendapatan", label: "Lap. Pendapatan" },
-  { key: "pengeluaran", label: "Lap. Pengeluaran" },
-  { key: "aruskas", label: "Arus Kas" },
 ];
 
 const invoiceStatusColors: Record<string, string> = {
@@ -159,7 +149,6 @@ export default function ReportsOverview() {
   const { projects, loading: lp } = useProjects();
   const { invoices, loading: li } = useInvoices();
   const { payments } = useAllPayments();
-  const { expenses } = useAllExpenses();
   const { totals: rabTotals } = useApprovedRabTotals();
   const [tab, setTab] = useState("ringkasan");
 
@@ -732,6 +721,11 @@ export default function ReportsOverview() {
             <StatCard label="Invoice Jatuh Tempo" value={overdueInvoices.length} sub="perlu tindakan" />
           </div>
 
+          <p className="text-xs text-muted">
+            Arus kas, rincian pemasukan dan pengeluaran (termasuk biaya umum), serta laba rugi per project ada di{" "}
+            <Link href="/keuangan/laporan" className="text-accent hover:underline">Laporan Keuangan</Link>.
+          </p>
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <SectionCard title="Invoice berdasarkan Status">
               {invoices.length === 0 ? (
@@ -842,153 +836,6 @@ export default function ReportsOverview() {
         </div>
       )}
 
-      {/* ── TAB: Laba Rugi ── */}
-      {tab === "labarugi" && (() => {
-        const expenseByCategory = groupSumByKey(expenses, (e) => e.kategori, (e) => e.jumlah);
-
-        const { rows, totals } = computeProjectProfitLoss(projects, expenses, invoices, getProjectValue);
-        const { totalNilai, totalTerkumpul, totalPengeluaran, totalLaba, totalMargin } = totals;
-
-        const KATEGORI_LABELS: Record<string, string> = {
-          material: "Material", jasa: "Jasa", transport: "Transport", lainnya: "Lainnya",
-        };
-
-        return (
-          <div className="space-y-4">
-            {/* Summary cards */}
-            <div className="flex flex-wrap gap-px bg-line border border-line rounded-md overflow-hidden">
-              <StatCard label="Total Terkumpul" value={formatCurrency(totalTerkumpul)} sub={`dari ${formatCurrency(totalNilai)} nilai kontrak`} />
-              <StatCard label="Total Pengeluaran" value={formatCurrency(totalPengeluaran)} sub={`${rows.length} project`} />
-              <StatCard
-                label="Laba Bersih"
-                value={formatCurrency(totalLaba)}
-                sub={`margin ${totalMargin}%`}
-              />
-              <StatCard label="Project Merugi" value={rows.filter((r) => r.laba < 0).length} sub="perlu perhatian" />
-            </div>
-
-            {/* Breakdown pengeluaran per kategori */}
-            {expenses.length > 0 && (
-              <SectionCard title="Pengeluaran per Kategori">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                  {(["material", "jasa", "transport", "lainnya"] as const).map((k) => {
-                    const jumlah = expenseByCategory[k] ?? 0;
-                    const pct = totalPengeluaran > 0 ? Math.round((jumlah / totalPengeluaran) * 100) : 0;
-                    return (
-                      <div key={k} className="bg-surface rounded-md p-3">
-                        <p className="text-xs text-muted mb-0.5">{KATEGORI_LABELS[k]}</p>
-                        <p className="text-sm font-semibold text-ink">{formatCurrency(jumlah)}</p>
-                        <div className="mt-2 h-1.5 bg-line rounded-full overflow-hidden">
-                          <div className="h-full bg-warning rounded-full" style={{ width: `${pct}%` }} />
-                        </div>
-                        <p className="text-xs text-faint mt-1">{pct}% dari total</p>
-                      </div>
-                    );
-                  })}
-                </div>
-              </SectionCard>
-            )}
-
-            {/* Tabel per project */}
-            <SectionCard title="Laba Rugi per Project">
-              {rows.length === 0 ? (
-                <p className="text-xs text-faint">Belum ada data pengeluaran atau pembayaran yang terhubung ke project.</p>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="border-b border-line">
-                        <th className="text-left py-2.5 px-3 text-xs font-semibold text-muted">Project</th>
-                        <th className="text-left py-2.5 px-3 text-xs font-semibold text-muted hidden sm:table-cell">Status</th>
-                        <th className="text-right py-2.5 px-3 text-xs font-semibold text-muted">Terkumpul</th>
-                        <th className="text-right py-2.5 px-3 text-xs font-semibold text-muted">Pengeluaran</th>
-                        <th className="text-right py-2.5 px-3 text-xs font-semibold text-muted">Laba</th>
-                        <th className="text-right py-2.5 px-3 text-xs font-semibold text-muted hidden md:table-cell">Margin</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-line">
-                      {rows.map(({ project: p, terkumpul, pengeluaran, laba, margin }) => {
-                        const cl = clients.find((c) => c.id === p.client_id);
-                        const isRugi = laba < 0;
-                        return (
-                          <tr key={p.id} className={`hover:bg-hover ${isRugi ? "bg-danger-soft/40" : ""}`}>
-                            <td className="py-2.5 px-3">
-                              <p className="text-xs font-medium text-ink">{p.name}</p>
-                              {cl && <p className="text-xs text-faint">{cl.name}</p>}
-                            </td>
-                            <td className="py-2.5 px-3 hidden sm:table-cell">
-                              <span className={`text-xs px-2 py-0.5 rounded-full ${projectBadge[p.status] ?? "tone-neutral"}`}>
-                                {p.status}
-                              </span>
-                            </td>
-                            <td className="py-2.5 px-3 text-right text-xs text-ink">{formatCurrency(terkumpul)}</td>
-                            <td className="py-2.5 px-3 text-right text-xs text-warning">{formatCurrency(pengeluaran)}</td>
-                            <td className={`py-2.5 px-3 text-right text-xs font-semibold ${isRugi ? "text-danger" : "text-success"}`}>
-                              {formatCurrency(laba)}
-                            </td>
-                            <td className="py-2.5 px-3 text-right text-xs hidden md:table-cell">
-                              {margin !== null ? (
-                                <span className={`font-semibold ${margin < 0 ? "text-danger" : margin < 20 ? "text-warning" : "text-success"}`}>
-                                  {margin}%
-                                </span>
-                              ) : "—"}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                    <tfoot>
-                      <tr className="border-t-2 border-line bg-surface">
-                        <td className="py-2.5 px-3 text-xs font-semibold text-ink" colSpan={2}>Total</td>
-                        <td className="py-2.5 px-3 text-right text-xs font-semibold text-ink">{formatCurrency(totalTerkumpul)}</td>
-                        <td className="py-2.5 px-3 text-right text-xs font-semibold text-warning">{formatCurrency(totalPengeluaran)}</td>
-                        <td className={`py-2.5 px-3 text-right text-xs font-semibold ${totalLaba < 0 ? "text-danger" : "text-success"}`}>
-                          {formatCurrency(totalLaba)}
-                        </td>
-                        <td className="py-2.5 px-3 text-right text-xs font-semibold hidden md:table-cell">
-                          <span className={totalMargin < 0 ? "text-danger" : totalMargin < 20 ? "text-warning" : "text-success"}>
-                            {totalMargin}%
-                          </span>
-                        </td>
-                      </tr>
-                    </tfoot>
-                  </table>
-                </div>
-              )}
-            </SectionCard>
-          </div>
-        );
-      })()}
-
-      {/* ── TAB: Laporan Pendapatan ── */}
-      {tab === "pendapatan" && (
-        <LaporanPendapatan
-          payments={payments}
-          invoices={invoices}
-          projects={projects}
-          clients={clients}
-        />
-      )}
-
-      {/* ── TAB: Laporan Pengeluaran ── */}
-      {tab === "pengeluaran" && (
-        <LaporanPengeluaran
-          expenses={expenses}
-          projects={projects}
-          clients={clients}
-        />
-      )}
-
-      {/* ── TAB: Laporan Arus Kas ── */}
-      {tab === "aruskas" && (
-        <LaporanArusKas
-          payments={payments}
-          expenses={expenses}
-          invoices={invoices}
-          projects={projects}
-          clients={clients}
-        />
-      )}
     </div>
   );
 }

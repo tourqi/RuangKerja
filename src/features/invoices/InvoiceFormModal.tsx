@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState, type FormEvent } from "react";
 import { Project, Client, Lead, Rab, Invoice } from "@/types/db";
-import { addInvoice, generateInvoiceNumber, getInvoicesByProject } from "@/services/invoices";
+import { createInvoices, getInvoicesByProject } from "@/services/invoices";
 import { getRabByLead, getRabWithGroups } from "@/services/rab";
 import { useToast } from "@/components/Toast";
 import { formatRupiah } from "@/utils/format";
@@ -215,23 +215,20 @@ export function InvoiceFormModal({
     setSaving(true);
     try {
       const project = projects.find((p) => p.id === form.project_id);
-      for (const termin of validTermins) {
-        const invoice_number = await generateInvoiceNumber();
-        await addInvoice({
-          invoice_number,
-          client_id: project?.client_id || undefined,
-          project_id: form.project_id,
-          rab_id: selectedRabId || undefined,
-          total_amount: parseFloat(termin.jumlah),
-          status: "draft",
-          invoice_date: form.invoice_date || undefined,
-          due_date: termin.due_date || undefined,
-          notes: [termin.nama, form.notes].filter(Boolean).join(" · ") || undefined,
-          created_by: userId,
-          diskon_persen: parseFloat(diskon.persen) || undefined,
-          diskon_nilai: parseFloat(diskon.nilai) || undefined,
-        });
-      }
+      // Semua termin disimpan dalam satu insert: tersimpan semua atau tidak sama sekali.
+      await createInvoices(validTermins.map((termin) => ({
+        client_id: project?.client_id || undefined,
+        project_id: form.project_id,
+        rab_id: selectedRabId || undefined,
+        total_amount: parseFloat(termin.jumlah),
+        status: "draft" as const,
+        invoice_date: form.invoice_date || undefined,
+        due_date: termin.due_date || undefined,
+        notes: [termin.nama, form.notes].filter(Boolean).join(" · ") || undefined,
+        created_by: userId,
+        diskon_persen: parseFloat(diskon.persen) || undefined,
+        diskon_nilai: parseFloat(diskon.nilai) || undefined,
+      })));
       toast(`${validTermins.length} invoice berhasil dibuat`, "success");
       onSaved();
     } catch (err: unknown) {

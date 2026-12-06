@@ -474,7 +474,7 @@ export default function TopBar() {
   const { clients } = useClients();
   const { leads } = useLeads();
   const { projects } = useProjects();
-  const { invoices } = useInvoices();
+  const { invoices, allInvoices } = useInvoices();
   const [showSearch, setShowSearch] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
 
@@ -495,7 +495,7 @@ export default function TopBar() {
         {/* Main bar */}
         <div className="h-12 flex items-center gap-4">
           {/* Breadcrumb */}
-          <Breadcrumb clients={clients} leads={leads} projects={projects} invoices={invoices} />
+          <Breadcrumb clients={clients} leads={leads} projects={projects} invoices={allInvoices} />
 
           {/* Actions — ml-auto (not justify-between) keeps this pinned right even when
               Breadcrumb renders null, e.g. on /keuangan routes or the root path. */}

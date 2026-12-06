@@ -53,3 +53,29 @@ export async function deleteActivityLog(id: string): Promise<void> {
   const { error } = await supabase.from('activity_logs').delete().eq('id', id);
   if (error) throw error;
 }
+
+/** Kapan terakhir tiap invoice diingatkan lewat WhatsApp (invoice_id → waktu). */
+export async function getLastInvoiceReminders(): Promise<Record<string, string>> {
+  const { data, error } = await supabase
+    .from('activity_logs')
+    .select('entity_id, created_at')
+    .eq('entity_type', 'invoice')
+    .eq('action', 'reminder_sent')
+    .order('created_at', { ascending: false })
+    .limit(1000);
+  if (error) throw error;
+  const last: Record<string, string> = {};
+  for (const row of data ?? []) {
+    if (!last[row.entity_id] && row.created_at) last[row.entity_id] = row.created_at;
+  }
+  return last;
+}
+
+export async function logInvoiceReminder(invoiceId: string, invoiceNumber: string): Promise<void> {
+  await logActivity({
+    entity_type: 'invoice',
+    entity_id: invoiceId,
+    action: 'reminder_sent',
+    description: `Pengingat pembayaran ${invoiceNumber} dikirim lewat WhatsApp`,
+  });
+}

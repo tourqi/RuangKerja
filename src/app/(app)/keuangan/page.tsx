@@ -1,5 +1,5 @@
-import { redirect } from "next/navigation";
+import RingkasanKeuanganPage from "@/features/keuangan/RingkasanKeuanganPage";
 
 export default function KeuanganPage() {
-  redirect("/keuangan/pengeluaran");
+  return <RingkasanKeuanganPage />;
 }

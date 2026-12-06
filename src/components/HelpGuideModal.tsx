@@ -100,6 +100,8 @@ const SECTIONS: GuideSection[] = [
     ],
     notes: [
       "Kalau RAB yang dipilih sudah LUNAS, seluruh form (diskon, tanggal, termin, catatan) otomatis terkunci dan tombol Buat Invoice nonaktif — tidak bisa membuat invoice tambahan untuk RAB yang sudah lunas.",
+      "Status Draft dan Terkirim dipilih manual. Sebagian, Lunas, dan Jatuh Tempo dihitung otomatis dari pembayaran dan tanggal jatuh tempo.",
+      "Hanya invoice Draft yang belum dibayar yang bisa dihapus. Invoice lain tidak dihapus, tapi Dibatalkan (wajib isi alasan, dan belum boleh ada pembayaran). Invoice yang dibatalkan tetap tersimpan dengan nomornya, tidak dihitung di tagihan, piutang, maupun laporan, tidak bisa diubah atau dicetak, dan nilai RAB-nya bisa ditagih ulang. Lihat lewat filter status Dibatalkan.",
     ],
   },
   {
@@ -108,26 +110,28 @@ const SECTIONS: GuideSection[] = [
     where: "Detail Invoice → Tambah Pembayaran",
     icon: BanknotesIcon,
     fields: [
-      { name: "Jumlah (IDR)", required: true, rule: "Wajib diisi, harus lebih dari 0." },
+      { name: "Jumlah (IDR)", required: true, rule: "Wajib diisi, lebih dari 0, dan tidak boleh melebihi sisa tagihan. Semua pembayaran bisa dilihat di Keuangan → Pembayaran Masuk." },
       { name: "Tanggal Pembayaran", required: true, rule: "Wajib diisi." },
       { name: "Metode Pembayaran", rule: "Transfer, Tunai, atau Cek." },
+      { name: "Masuk ke akun", rule: "Rekening atau kas tempat uang diterima. Muncul kalau sudah ada akun di Keuangan → Kas & Bank, terisi otomatis dengan akun default." },
       { name: "Catatan", rule: "Opsional." },
     ],
   },
   {
     id: "project-expense",
     title: "Pengeluaran Project",
-    where: "Detail Project → Pengeluaran → + Tambah Baris",
+    where: "Detail Project → Pengeluaran → + Tambah Baris (daftar semua project: Keuangan → Pengeluaran → Biaya Project)",
     icon: WalletIcon,
     fields: [
       { name: "Tambah Baris", rule: "Klik tombol, baris baru langsung muncul dengan tanggal hari ini — isi langsung di tabel." },
       { name: "Tanggal, Deskripsi, Kategori, Vendor, Jumlah", rule: "Kategori pilih salah satu: Material, Jasa, Transport, Lainnya. Semua kolom tersimpan otomatis saat pindah field (blur), tanpa tombol simpan terpisah." },
+      { name: "Dari akun", rule: "Rekening atau kas yang dipakai membayar. Kolom ini muncul kalau sudah ada akun di Keuangan → Kas & Bank." },
     ],
   },
   {
     id: "general-expense",
     title: "Pengeluaran Umum",
-    where: "Keuangan → Pengeluaran Umum → Tambah Pengeluaran",
+    where: "Keuangan → Pengeluaran → Biaya Umum → Tambah Pengeluaran",
     icon: CoinsIcon,
     fields: [
       { name: "Tanggal", required: true, rule: "Wajib diisi." },
@@ -135,6 +139,51 @@ const SECTIONS: GuideSection[] = [
       { name: "Deskripsi", required: true, rule: "Wajib diisi." },
       { name: "Jumlah (Rp)", required: true, rule: "Wajib diisi, harus lebih dari 0." },
       { name: "Sub-kategori, Vendor / Penerima, Catatan", rule: "Opsional." },
+    ],
+  },
+  {
+    id: "profit-loss",
+    title: "Laba Rugi",
+    where: "Keuangan → Laporan Keuangan → Laba Rugi",
+    icon: CoinsIcon,
+    fields: [
+      { name: "Susunan", rule: "Pendapatan − biaya proyek (HPP: material, jasa, transport, lainnya) = laba kotor. Laba kotor − beban umum (operasional, marketing, gaji, lainnya) = laba bersih. Ditampilkan per bulan untuk satu tahun." },
+      { name: "Pendapatan saat diterima / saat ditagih", rule: "Saat diterima memakai tanggal pembayaran (cocok dengan saldo bank). Saat ditagih memakai tanggal invoice, walau belum dibayar; draft dan invoice yang dibatalkan tidak dihitung." },
+      { name: "Export Excel", rule: "Mengunduh tabel bulanan beserta margin kotor dan margin bersih." },
+    ],
+    notes: [
+      "Laporan sederhana: belum memperhitungkan penyusutan, pajak, atau utang. Biaya proyek masuk di bulan pengeluarannya.",
+      "Laba per proyek (seluruh waktu) ada di tab Laba per Project.",
+    ],
+  },
+  {
+    id: "receivable",
+    title: "Piutang & Pengingat",
+    where: "Keuangan → Piutang → Ingatkan",
+    icon: BanknotesIcon,
+    fields: [
+      { name: "Umur piutang", rule: "Invoice terkirim yang belum lunas dikelompokkan: belum jatuh tempo, telat 1–30, 31–60, 61–90, dan lebih dari 90 hari. Draft dan invoice yang dibatalkan tidak dihitung." },
+      { name: "Ingatkan", rule: "Membuka pesan pengingat yang bisa diedit, lalu Buka WhatsApp ke nomor HP klien. Kalau klien belum punya nomor HP, pakai Salin pesan." },
+      { name: "Export Excel", rule: "Mengunduh daftar piutang sesuai filter. Laporan Keuangan → Arus Kas juga punya Export Excel (sheet Ringkasan dan Transaksi)." },
+    ],
+    notes: [
+      "Tanggal pengingat terakhir dicatat di riwayat aktivitas invoice dan tampil di kolom Terakhir diingatkan. Pesannya sendiri tetap Anda kirim dari WhatsApp.",
+    ],
+  },
+  {
+    id: "cash-account",
+    title: "Kas & Bank",
+    where: "Keuangan → Kas & Bank → Tambah Akun / Pindah Dana",
+    icon: BanknotesIcon,
+    fields: [
+      { name: "Nama & jenis akun", required: true, rule: "Misal BCA Operasional (bank) atau Kas Kecil (kas tunai)." },
+      { name: "Saldo awal & per tanggal", rule: "Isi saldo rekening/kas di awal tanggal itu. Transaksi sebelum tanggal ini dianggap sudah termasuk di saldo awal dan tidak dihitung lagi." },
+      { name: "Pindah Dana", rule: "Untuk memindahkan uang antar akun sendiri (misal tarik tunai). Tidak dihitung sebagai pemasukan atau pengeluaran." },
+    ],
+    notes: [
+      "Saldo akun = saldo awal + pembayaran masuk − pengeluaran yang dicatat dari akun itu ± pindah dana.",
+      "Transaksi lama yang belum punya akun belum masuk saldo mana pun. Gunakan tombol \"Masukkan semua ke …\" di halaman Kas & Bank untuk memasukkannya ke akun default sekaligus.",
+      "Akun yang sudah dipakai transaksi tidak bisa dihapus, nonaktifkan saja.",
     ],
   },
   {

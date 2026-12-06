@@ -35,6 +35,7 @@ export const INVOICE_STATUS_TONE: Record<string, StatusTone> = {
   partial: "warning",
   paid: "success",
   overdue: "danger",
+  cancelled: "neutral",
 };
 
 export const RAB_STATUS_TONE: Record<string, StatusTone> = {

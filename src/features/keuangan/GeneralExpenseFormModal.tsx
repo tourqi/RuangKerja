@@ -5,6 +5,9 @@ import { addGeneralExpense, updateGeneralExpense } from "@/services/generalExpen
 import { Select } from "@/components/Select";
 import { NumberInput } from "@/components/NumberInput";
 import { DialogA11y } from "@/components/DialogA11y";
+import { useCashAccounts } from "@/hooks/useCashAccounts";
+import { toLocalDateKey } from "@/utils/reportCalculations";
+import { AccountSelect } from "./AccountSelect";
 
 const KATEGORI_OPTIONS: { value: GeneralExpenseKategori; label: string }[] = [
   { value: "operasional", label: "Operasional Kantor" },
@@ -22,7 +25,8 @@ interface Props {
 
 export function GeneralExpenseFormModal({ open, onClose, onSaved, expense }: Props) {
   const isEdit = !!expense;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = toLocalDateKey(new Date());
+  const { accounts, defaultId } = useCashAccounts();
 
   const [form, setForm] = useState({
     tanggal: today,
@@ -32,6 +36,7 @@ export function GeneralExpenseFormModal({ open, onClose, onSaved, expense }: Pro
     jumlah: "",
     vendor: "",
     notes: "",
+    account_id: "",
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,6 +52,7 @@ export function GeneralExpenseFormModal({ open, onClose, onSaved, expense }: Pro
           jumlah: String(expense.jumlah),
           vendor: expense.vendor ?? "",
           notes: expense.notes ?? "",
+          account_id: expense.account_id ?? "",
         });
       } else {
         setForm({
@@ -57,6 +63,7 @@ export function GeneralExpenseFormModal({ open, onClose, onSaved, expense }: Pro
           jumlah: "",
           vendor: "",
           notes: "",
+          account_id: defaultId ?? "",
         });
       }
       setError(null);
@@ -84,6 +91,7 @@ export function GeneralExpenseFormModal({ open, onClose, onSaved, expense }: Pro
         jumlah,
         vendor: form.vendor.trim() || undefined,
         notes: form.notes.trim() || undefined,
+        account_id: form.account_id || null,
       };
       if (isEdit && expense) {
         await updateGeneralExpense(expense.id, payload);
@@ -187,6 +195,15 @@ export function GeneralExpenseFormModal({ open, onClose, onSaved, expense }: Pro
               className="w-full border border-line rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent/25"
             />
           </div>
+
+          <AccountSelect
+            id="general-expense-form-modal-akun"
+            label="Dibayar dari akun"
+            value={form.account_id}
+            onChange={(v) => set("account_id", v)}
+            accounts={accounts}
+            className="w-full border border-line rounded-md px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-accent/25"
+          />
 
           <div>
             <label htmlFor="general-expense-form-modal-catatan-opsional" className="block text-xs font-medium text-ink mb-1">Catatan <span className="text-faint">(opsional)</span></label>

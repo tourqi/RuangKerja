@@ -7,6 +7,7 @@ import { useClients } from "@/hooks/useClients";
 import { useLeads } from "@/hooks/useLeads";
 import { useAuth } from "@/context/AuthContext";
 import { getExpenses, addExpense, updateExpense, deleteExpense } from "@/services/expenses";
+import { useCashAccounts } from "@/hooks/useCashAccounts";
 import { getInvoicesByProject, getPaymentsByInvoice } from "@/services/invoices";
 import { getRabByLead, getRabWithGroups } from "@/services/rab";
 import { useToast } from "@/components/Toast";
@@ -62,6 +63,9 @@ export default function ProjectDetail({ projectId }: { projectId: string }) {
   const { clients, loading: lc } = useClients();
   const { leads } = useLeads();
   const { user } = useAuth();
+  // Kolom akun di tabel pengeluaran hanya muncul kalau sudah ada akun kas/bank aktif.
+  const { accounts: cashAccounts, activeAccounts, defaultId: defaultAccountId } = useCashAccounts();
+  const showAccountColumn = activeAccounts.length > 0;
 
   const [activeTab, setActiveTab] = useTabParam(TAB_KEYS, "ringkasan");
 
@@ -227,6 +231,7 @@ export default function ProjectDetail({ projectId }: { projectId: string }) {
         jumlah: 0,
         vendor: undefined,
         notes: undefined,
+        account_id: defaultAccountId,
       });
       loadExpenses();
     } catch (err: unknown) {
@@ -522,6 +527,9 @@ export default function ProjectDetail({ projectId }: { projectId: string }) {
                   <th className="text-left px-3 py-2.5 text-xs font-medium text-muted">Deskripsi</th>
                   <th className="text-left px-3 py-2.5 text-xs font-medium text-muted w-28">Kategori</th>
                   <th className="text-left px-3 py-2.5 text-xs font-medium text-muted w-32">Vendor</th>
+                  {showAccountColumn && (
+                    <th className="text-left px-3 py-2.5 text-xs font-medium text-muted w-32">Dari akun</th>
+                  )}
                   <th className="text-right px-3 py-2.5 text-xs font-medium text-muted w-36">Jumlah (IDR)</th>
                   <th className="w-8" />
                 </tr>
@@ -529,7 +537,7 @@ export default function ProjectDetail({ projectId }: { projectId: string }) {
               <tbody className="divide-y divide-line">
                 {pagedExpenses.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="px-3 py-10 text-center text-sm text-faint">
+                    <td colSpan={showAccountColumn ? 7 : 6} className="px-3 py-10 text-center text-sm text-faint">
                       {hasFilter ? "Tidak ada data sesuai filter." : "Belum ada pengeluaran. Klik \"+ Tambah Baris\" di atas."}
                     </td>
                   </tr>
@@ -588,6 +596,28 @@ export default function ProjectDetail({ projectId }: { projectId: string }) {
                         className="w-full px-2 py-1 text-xs text-muted bg-transparent border border-transparent rounded focus:outline-none focus:border-accent focus:bg-white transition placeholder-faint"
                       />
                     </td>
+                    {/* Akun kas/bank sumber dana — langsung tersimpan saat dipilih. */}
+                    {showAccountColumn && (
+                      <td className="px-2 py-1.5">
+                        <select
+                          aria-label="Dibayar dari akun"
+                          value={exp.account_id ?? ""}
+                          onChange={(e) => {
+                            const accountId = e.target.value || null;
+                            setExpenses((prev) => prev.map((x) => (x.id === exp.id ? { ...x, account_id: accountId } : x)));
+                            updateExpense(exp.id, { account_id: accountId }).catch(() => {
+                              toast("Gagal menyimpan akun", "error");
+                            });
+                          }}
+                          className="w-full px-1.5 py-1 text-xs text-muted bg-transparent border border-transparent rounded focus:outline-none focus:border-accent focus:bg-white transition"
+                        >
+                          <option value="">—</option>
+                          {cashAccounts
+                            .filter((a) => a.is_active || a.id === exp.account_id)
+                            .map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                        </select>
+                      </td>
+                    )}
                     {/* Jumlah */}
                     <td className="px-2 py-1.5">
                       <NumberInput
@@ -614,7 +644,7 @@ export default function ProjectDetail({ projectId }: { projectId: string }) {
               {filteredExpenses.length > 0 && (
                 <tfoot>
                   <tr className="bg-surface border-t border-line">
-                    <td colSpan={4} className="px-3 py-2.5 text-xs font-medium text-muted">
+                    <td colSpan={showAccountColumn ? 5 : 4} className="px-3 py-2.5 text-xs font-medium text-muted">
                       {hasFilter ? "Total (difilter)" : "Total Pengeluaran"}
                     </td>
                     <td className="px-3 py-2.5 text-right font-mono tabular-nums font-medium text-ink">

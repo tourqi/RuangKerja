@@ -223,6 +223,7 @@ export const INVOICE_STATUSES = [
   "partial",
   "paid",
   "overdue",
+  "cancelled",
 ] as const;
 
 export type InvoiceStatus = (typeof INVOICE_STATUSES)[number];
@@ -233,6 +234,7 @@ export const INVOICE_STATUS_LABELS: Record<string, string> = {
   partial: "Sebagian",
   paid: "Lunas",
   overdue: "Jatuh Tempo",
+  cancelled: "Dibatalkan",
 };
 
 export const INVOICE_STATUS_COLORS: Record<string, string> = {
@@ -241,6 +243,7 @@ export const INVOICE_STATUS_COLORS: Record<string, string> = {
   partial: "tone-warning",
   paid: "tone-success",
   overdue: "tone-danger",
+  cancelled: "tone-neutral",
 };
 
 // ------------------------------------------------------------------

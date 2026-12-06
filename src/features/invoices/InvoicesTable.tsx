@@ -10,6 +10,9 @@ import { useToast } from "@/components/Toast";
 import { MultiSelect } from "@/components/MultiSelect";
 import type { InvoiceStatus } from "@/types/db";
 import { deleteInvoice, updateInvoice } from "@/services/invoices";
+import { isManualInvoiceStatus, isActiveInvoice, canCancelInvoice, canDeleteInvoice } from "@/utils/invoiceCalculations";
+import type { Invoice } from "@/types/db";
+import { CancelInvoiceModal } from "./CancelInvoiceModal";
 import { useAuth } from "@/context/AuthContext";
 import { usePagination } from "@/hooks/usePagination";
 import { useAllRabs, useApprovedRabTotals } from "@/hooks/useRab";
@@ -23,13 +26,13 @@ import { formatRupiah, formatDate } from "@/utils/format";
 import { getProjectValue as computeProjectValue } from "@/utils/projectValue";
 import { InvoiceFormModal } from "./InvoiceFormModal";
 import { DeleteConfirmModal } from "@/components/DeleteConfirmModal";
-import { ActionDropdown } from "@/components/ActionDropdown";
+import { ActionDropdown, type ActionMenuItem } from "@/components/ActionDropdown";
 import Pagination from "@/components/Pagination";
 import { MobileCardList, MobileCard, MobileCardHeader, MobileCardRow, MobileCardIconButton, EyeIcon, TrashIcon } from "@/components/MobileCard";
 
 export default function InvoicesTable() {
   const router = useRouter();
-  const { invoices, loading, refetch } = useInvoices();
+  const { invoices, allInvoices, loading, refetch } = useInvoices();
   const { clients } = useClients();
   const { projects } = useProjects();
   const { leads } = useLeads();
@@ -58,6 +61,7 @@ export default function InvoicesTable() {
 
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [cancelling, setCancelling] = useState<Invoice | null>(null);
 
   const paidPerProject = invoices.reduce<Record<string, number>>((acc, inv) => {
     if (inv.project_id) acc[inv.project_id] = (acc[inv.project_id] ?? 0) + inv.paid_amount;
@@ -67,7 +71,9 @@ export default function InvoicesTable() {
     (p) => !getProjectValue(p) || (paidPerProject[p.id] ?? 0) < getProjectValue(p)
   );
 
-  const filtered = invoices.filter((inv) => {
+  // Invoice yang dibatalkan disembunyikan, kecuali difilter "Dibatalkan" secara eksplisit.
+  const filtered = allInvoices.filter((inv) => {
+    if (filterStatus.length === 0 && !isActiveInvoice(inv)) return false;
     if (filterStatus.length > 0 && !filterStatus.includes(inv.status)) return false;
     if (filterClientId.length > 0 && !filterClientId.includes(inv.client_id ?? "")) return false;
     if (filterProjectId.length > 0 && !filterProjectId.includes(inv.project_id ?? "")) return false;
@@ -100,8 +106,8 @@ export default function InvoicesTable() {
       await updateInvoice(id, { status });
       await refetch();
       toast("Status diperbarui", "success");
-    } catch {
-      toast("Gagal memperbarui status", "error");
+    } catch (err: unknown) {
+      toast(`Gagal memperbarui status: ${(err as Error).message}`, "error");
     }
   }
 
@@ -111,7 +117,7 @@ export default function InvoicesTable() {
     try {
       await deleteInvoice(deletingId);
       await refetch();
-      toast("Invoice dihapus", "success");
+      toast("Invoice draft dihapus", "success");
     } catch (err: unknown) {
       toast(`Gagal menghapus: ${(err as Error).message}`, "error");
     } finally {
@@ -120,9 +126,73 @@ export default function InvoicesTable() {
     }
   }
 
-  const totalTagihan = filtered.reduce((s, i) => s + i.total_amount, 0);
-  const totalLunas = filtered.reduce((s, i) => s + i.paid_amount, 0);
+  // Ringkasan tidak pernah menghitung invoice yang dibatalkan.
+  const filteredActive = filtered.filter(isActiveInvoice);
+  const totalTagihan = filteredActive.reduce((s, i) => s + i.total_amount, 0);
+  const totalLunas = filteredActive.reduce((s, i) => s + i.paid_amount, 0);
   const totalOutstanding = totalTagihan - totalLunas;
+
+  const rowActions = (inv: Invoice): ActionMenuItem[] => [
+    {
+      key: "detail",
+      label: "Detail",
+      href: `/invoices/${inv.id}`,
+      icon: (
+        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
+      ),
+    },
+    ...(isActiveInvoice(inv)
+      ? [{
+          key: "print",
+          label: "Cetak",
+          href: `/invoices/${inv.id}/print`,
+          target: "_blank",
+          icon: (
+            <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" /></svg>
+          ),
+        } as ActionMenuItem]
+      : []),
+    ...(canCancelInvoice(inv)
+      ? [{
+          key: "cancel",
+          label: "Batalkan",
+          danger: true,
+          icon: (
+            <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" /></svg>
+          ),
+          onClick: () => setCancelling(inv),
+        } as ActionMenuItem]
+      : []),
+    ...(canDeleteInvoice(inv)
+      ? [{
+          key: "delete",
+          label: "Hapus draft",
+          danger: true,
+          icon: (
+            <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+          ),
+          onClick: () => setDeletingId(inv.id),
+        } as ActionMenuItem]
+      : []),
+  ];
+
+  const statusControl = (inv: Invoice) =>
+    inv.status === "cancelled" ? (
+      <span className={`inline-block text-xs font-medium px-2 py-1 rounded-full ${INVOICE_STATUS_COLORS[inv.status]}`}>
+        {INVOICE_STATUS_LABELS[inv.status]}
+      </span>
+    ) : (
+      <select
+        value={inv.status}
+        aria-label={`Status ${inv.invoice_number}`}
+        onChange={(e) => handleStatusChange(inv.id, e.target.value as InvoiceStatus)}
+        className={`text-xs font-medium px-2 py-1 rounded-full border-0 outline-none cursor-pointer ${INVOICE_STATUS_COLORS[inv.status]}`}
+      >
+        {INVOICE_STATUSES.filter((s) => s !== "cancelled").map((s) => (
+          <option key={s} value={s} disabled={!isManualInvoiceStatus(s) && s !== inv.status}>{INVOICE_STATUS_LABELS[s]}</option>
+        ))}
+      </select>
+    );
 
   return (
     <div>
@@ -236,37 +306,7 @@ export default function InvoicesTable() {
                 return (
                   <tr key={inv.id} className="hover:bg-hover transition-colors cursor-pointer" onDoubleClick={() => router.push(`/invoices/${inv.id}`)}>
                     <td className="px-3 py-2" onDoubleClick={(e) => e.stopPropagation()}>
-                      <ActionDropdown
-                        align="left"
-                        items={[
-                          {
-                            key: "detail",
-                            label: "Detail",
-                            href: `/invoices/${inv.id}`,
-                            icon: (
-                              <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
-                            ),
-                          },
-                          {
-                            key: "print",
-                            label: "Cetak",
-                            href: `/invoices/${inv.id}/print`,
-                            target: "_blank",
-                            icon: (
-                              <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" /></svg>
-                            ),
-                          },
-                          {
-                            key: "delete",
-                            label: "Hapus",
-                            danger: true,
-                            icon: (
-                              <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
-                            ),
-                            onClick: () => setDeletingId(inv.id),
-                          },
-                        ]}
-                      />
+                      <ActionDropdown align="left" items={rowActions(inv)} />
                     </td>
                     <td className="px-3 py-2">
                       <Link href={`/invoices/${inv.id}`} className="font-medium text-ink hover:underline whitespace-nowrap">
@@ -304,15 +344,7 @@ export default function InvoicesTable() {
                       </span>
                     </td>
                     <td className="px-3 py-2" onDoubleClick={(e) => e.stopPropagation()}>
-                      <select
-                        value={inv.status}
-                        onChange={(e) => handleStatusChange(inv.id, e.target.value as InvoiceStatus)}
-                        className={`text-xs font-medium px-2 py-1 rounded-full border-0 outline-none cursor-pointer ${INVOICE_STATUS_COLORS[inv.status]}`}
-                      >
-                        {INVOICE_STATUSES.map((s) => (
-                          <option key={s} value={s}>{INVOICE_STATUS_LABELS[s]}</option>
-                        ))}
-                      </select>
+                      {statusControl(inv)}
                     </td>
                   </tr>
                 );
@@ -364,7 +396,9 @@ export default function InvoicesTable() {
                       actions={
                         <>
                           <MobileCardIconButton title="Detail" onClick={() => router.push(`/invoices/${inv.id}`)}><EyeIcon /></MobileCardIconButton>
-                          <MobileCardIconButton title="Hapus" danger onClick={() => setDeletingId(inv.id)}><TrashIcon /></MobileCardIconButton>
+                          {canDeleteInvoice(inv) && (
+                            <MobileCardIconButton title="Hapus draft" danger onClick={() => setDeletingId(inv.id)}><TrashIcon /></MobileCardIconButton>
+                          )}
                         </>
                       }
                     />
@@ -387,15 +421,7 @@ export default function InvoicesTable() {
                     </MobileCardRow>
                     <div className="flex items-center justify-between gap-3 pt-2 text-sm" onClick={(e) => e.stopPropagation()}>
                       <span className="text-faint">Status</span>
-                      <select
-                        value={inv.status}
-                        onChange={(e) => handleStatusChange(inv.id, e.target.value as InvoiceStatus)}
-                        className={`text-xs font-medium px-2 py-1 rounded-full border-0 outline-none cursor-pointer ${INVOICE_STATUS_COLORS[inv.status]}`}
-                      >
-                        {INVOICE_STATUSES.map((s) => (
-                          <option key={s} value={s}>{INVOICE_STATUS_LABELS[s]}</option>
-                        ))}
-                      </select>
+                      {statusControl(inv)}
                     </div>
                   </MobileCard>
                 );
@@ -431,11 +457,20 @@ export default function InvoicesTable() {
 
       {deletingId && (
         <DeleteConfirmModal
-          title="Hapus Invoice?"
-          description="Semua data pembayaran terkait juga akan dihapus."
+          title="Hapus invoice draft?"
+          description="Invoice draft ini belum pernah dibayar dan akan dihapus permanen. Invoice yang sudah terkirim tidak bisa dihapus, hanya dibatalkan."
           saving={deleting}
           onConfirm={handleDelete}
           onClose={() => setDeletingId(null)}
+        />
+      )}
+
+      {cancelling && (
+        <CancelInvoiceModal
+          invoiceId={cancelling.id}
+          invoiceNumber={cancelling.invoice_number}
+          onCancelled={async () => { await refetch(); setCancelling(null); }}
+          onClose={() => setCancelling(null)}
         />
       )}
     </div>

@@ -257,7 +257,7 @@ export interface Profile {
   created_at?: string;
 }
 
-export type InvoiceStatus = 'draft' | 'sent' | 'partial' | 'paid' | 'overdue';
+export type InvoiceStatus = 'draft' | 'sent' | 'partial' | 'paid' | 'overdue' | 'cancelled';
 export type PaymentMethod = 'transfer' | 'cash' | 'check';
 
 export interface Invoice {
@@ -275,6 +275,9 @@ export interface Invoice {
   notes?: string;
   diskon_persen?: number;
   diskon_nilai?: number;
+  /** Diisi saat invoice dibatalkan (status cancelled). */
+  cancelled_at?: string;
+  cancel_reason?: string;
   created_by?: string;
   created_at?: string;
 }
@@ -286,6 +289,8 @@ export interface Payment {
   payment_date: string;
   payment_method: PaymentMethod;
   notes?: string;
+  /** Akun kas/bank penerima. Kosong untuk data lama yang belum dimasukkan ke akun. */
+  account_id?: string | null;
   created_at?: string;
 }
 
@@ -300,6 +305,8 @@ export interface ProjectExpense {
   jumlah: number;
   vendor?: string;
   notes?: string;
+  /** Akun kas/bank sumber dana. */
+  account_id?: string | null;
   created_at?: string;
 }
 
@@ -314,6 +321,8 @@ export interface GeneralExpense {
   jumlah: number;
   vendor?: string;
   notes?: string;
+  /** Akun kas/bank sumber dana. */
+  account_id?: string | null;
   created_by?: string;
   created_at?: string;
 }
@@ -336,5 +345,30 @@ export interface Notification {
   link?: string;
   entity_id?: string;
   read: boolean;
+  created_at?: string;
+}
+
+export type CashAccountType = 'cash' | 'bank';
+
+export interface CashAccount {
+  id: string;
+  name: string;
+  type: CashAccountType;
+  /** Saldo pada awal hari `opening_date`. */
+  opening_balance: number;
+  opening_date: string;
+  is_default: boolean;
+  is_active: boolean;
+  notes?: string | null;
+  created_at?: string;
+}
+
+export interface CashTransfer {
+  id: string;
+  from_account_id: string;
+  to_account_id: string;
+  amount: number;
+  tanggal: string;
+  notes?: string | null;
   created_at?: string;
 }

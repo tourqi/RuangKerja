@@ -9,12 +9,15 @@ import { generateInvoiceDocx } from "./generateInvoiceDocx";
 import Link from "next/link";
 
 export default function InvoicePrintPage({ invoiceId }: { invoiceId: string }) {
-  const { invoices, loading: li } = useInvoices();
+  const { allInvoices, loading: li } = useInvoices();
   const { payments, loading: lp } = usePayments(invoiceId);
   const { clients } = useClients();
   const { rabs } = useAllRabs();
 
-  const invoice = invoices.find((i) => i.id === invoiceId);
+  const found = allInvoices.find((i) => i.id === invoiceId);
+  // Invoice yang dibatalkan tidak boleh dicetak atau diunduh lagi.
+  const isCancelled = found?.status === "cancelled";
+  const invoice = isCancelled ? undefined : found;
   const client  = clients.find((c) => c.id === invoice?.client_id);
   const rab     = rabs.find((r) => r.id === invoice?.rab_id);
 
@@ -43,7 +46,7 @@ export default function InvoicePrintPage({ invoiceId }: { invoiceId: string }) {
   if (!invoice) {
     return (
       <div className="min-h-screen flex items-center justify-center text-sm text-faint">
-        Invoice tidak ditemukan.{" "}
+        {isCancelled ? "Invoice ini sudah dibatalkan dan tidak bisa dicetak." : "Invoice tidak ditemukan."}{" "}
         <Link href="/invoices" className="ml-1 underline text-ink">Kembali</Link>
       </div>
     );
